@@ -1,0 +1,565 @@
+<!-- 3D 山脉场景 - 兼容版本 -->
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D 山脉场景</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            background: linear-gradient(to bottom, #0a0e27, #1a1a2e);
+        }
+
+        #canvas-container {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+        }
+
+        #controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 20px;
+            border-radius: 10px;
+            color: white;
+            z-index: 100;
+            backdrop-filter: blur(10px);
+        }
+
+        .control-group {
+            margin-bottom: 15px;
+        }
+
+        .control-group label {
+            display: block;
+            margin-bottom: 5px;
+            font-size: 14px;
+        }
+
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 10px 20px;
+            border-radius: 5px;
+            cursor: pointer;
+            font-size: 14px;
+            margin-right: 10px;
+            margin-bottom: 10px;
+            transition: transform 0.2s;
+        }
+
+        button:hover {
+            transform: scale(1.05);
+        }
+
+        button:active {
+            transform: scale(0.95);
+        }
+
+        .checkbox-label {
+            display: flex;
+            align-items: center;
+            cursor: pointer;
+        }
+
+        .checkbox-label input {
+            margin-right: 8px;
+            cursor: pointer;
+        }
+
+        #time-display {
+            font-size: 18px;
+            font-weight: bold;
+            color: #ffd700;
+            margin-bottom: 10px;
+        }
+
+        .slider-container {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        input[type="range"] {
+            flex: 1;
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+            -webkit-appearance: none;
+        }
+
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+        }
+
+        .slider-value {
+            min-width: 40px;
+            text-align: right;
+            font-size: 13px;
+        }
+
+        #info {
+            position: absolute;
+            bottom: 20px;
+            left: 20px;
+            background: rgba(0, 0, 0, 0.7);
+            padding: 15px;
+            border-radius: 10px;
+            color: white;
+            font-size: 12px;
+            backdrop-filter: blur(10px);
+        }
+    </style>
+</head>
+<body>
+    <div id="canvas-container"></div>
+
+    <div id="controls">
+        <div id="time-display">白天 12:00</div>
+
+        <div class="control-group">
+            <button id="toggleAnimation">暂停动画</button>
+            <button id="resetView">重置视角</button>
+        </div>
+
+        <div class="control-group">
+            <label class="checkbox-label">
+                <input type="checkbox" id="toggleContours">
+                <span>显示等高线</span>
+            </label>
+        </div>
+
+        <div class="control-group">
+            <label>时间控制 (0-24小时)</label>
+            <div class="slider-container">
+                <input type="range" id="timeSlider" min="0" max="24" step="0.1" value="12">
+                <span class="slider-value" id="timeValue">12.0</span>
+            </div>
+        </div>
+
+        <div class="control-group">
+            <label>动画速度</label>
+            <div class="slider-container">
+                <input type="range" id="speedSlider" min="0.1" max="5" step="0.1" value="1">
+                <span class="slider-value" id="speedValue">1.0x</span>
+            </div>
+        </div>
+    </div>
+
+    <div id="info">
+        <strong>操作说明：</strong><br>
+        • 左键拖动：旋转视角<br>
+        • 滚轮：缩放<br>
+        • 右键拖动：平移<br>
+    </div>
+
+    <!-- 使用支持WebGL 2.0的新版本Three.js -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.150.0/build/three.min.js"></script>
+    <script>
+        // 场景设置
+        let scene, camera, renderer;
+        let terrain, water, contourLines;
+        let sunLight, moonLight, ambientLight;
+        let isAnimating = true;
+        let timeOfDay = 12.0;
+        let animationSpeed = 1.0;
+        let showContours = false;
+
+        // 相机控制
+        let isDragging = false;
+        let isPanning = false;
+        let previousMousePosition = { x: 0, y: 0 };
+        let cameraRotation = { x: -0.5, y: 0 };
+        let cameraDistance = 150;
+        let cameraTarget = new THREE.Vector3(0, 0, 0);
+
+        // 初始化场景
+        function init() {
+            // 创建场景
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87ceeb);
+            scene.fog = new THREE.Fog(0x87ceeb, 100, 400);
+
+            // 创建相机
+            camera = new THREE.PerspectiveCamera(
+                60,
+                window.innerWidth / window.innerHeight,
+                0.1,
+                1000
+            );
+            updateCameraPosition();
+
+            // 创建渲染器
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+            renderer.setClearColor(0x87ceeb);
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            // 添加光照
+            createLights();
+
+            // 创建地形
+            createTerrain();
+
+            // 创建河流
+            createRiver();
+
+            // 创建等高线
+            createContourLines();
+
+            // 初始化光照
+            updateLighting();
+
+            // 添加事件监听
+            setupEventListeners();
+
+            // 开始动画循环
+            animate();
+        }
+
+        // 创建光照
+        function createLights() {
+            ambientLight = new THREE.AmbientLight(0xffffff, 0.3);
+            scene.add(ambientLight);
+
+            sunLight = new THREE.DirectionalLight(0xffffff, 1);
+            scene.add(sunLight);
+
+            moonLight = new THREE.DirectionalLight(0x4169e1, 0);
+            scene.add(moonLight);
+        }
+
+        // 创建地形
+        function createTerrain() {
+            const width = 200;
+            const depth = 200;
+            const widthSegments = 100;
+            const depthSegments = 100;
+
+            const geometry = new THREE.PlaneGeometry(
+                width,
+                depth,
+                widthSegments,
+                depthSegments
+            );
+            geometry.rotateX(-Math.PI / 2);
+
+            // 生成山脉高度
+            const positions = geometry.attributes.position.array;
+            for (let i = 0; i < positions.length; i += 3) {
+                const x = positions[i];
+                const z = positions[i + 2];
+
+                let height = 0;
+                height += Math.sin(x * 0.05) * 10;
+                height += Math.cos(z * 0.05) * 10;
+                height += Math.sin(x * 0.1) * Math.cos(z * 0.1) * 8;
+                height += Math.sin(x * 0.02 + z * 0.02) * 15;
+                height += (Math.random() - 0.5) * 3;
+
+                if (height > 12) {
+                    height += (height - 12) * 2;
+                }
+
+                const distanceFromCenter = Math.abs(x);
+                if (distanceFromCenter < 15) {
+                    height -= (15 - distanceFromCenter) * 0.5;
+                }
+
+                positions[i + 1] = Math.max(height, -2);
+            }
+
+            geometry.computeVertexNormals();
+
+            const material = new THREE.MeshLambertMaterial({
+                color: 0x4a7c59,
+                flatShading: false,
+            });
+
+            terrain = new THREE.Mesh(geometry, material);
+            scene.add(terrain);
+        }
+
+        // 创建河流
+        function createRiver() {
+            const riverGeometry = new THREE.PlaneGeometry(10, 200, 20, 100);
+            riverGeometry.rotateX(-Math.PI / 2);
+
+            const positions = riverGeometry.attributes.position.array;
+            for (let i = 0; i < positions.length; i += 3) {
+                const z = positions[i + 2];
+                positions[i] += Math.sin(z * 0.1) * 2;
+                positions[i + 1] = -1.5 + Math.sin(z * 0.2) * 0.5;
+            }
+
+            riverGeometry.computeVertexNormals();
+
+            const riverMaterial = new THREE.MeshLambertMaterial({
+                color: 0x1e90ff,
+                transparent: true,
+                opacity: 0.8,
+            });
+
+            water = new THREE.Mesh(riverGeometry, riverMaterial);
+            scene.add(water);
+        }
+
+        // 创建等高线
+        function createContourLines() {
+            contourLines = new THREE.Group();
+
+            const contourLevels = [5, 10, 15, 20, 25, 30];
+            const positions = terrain.geometry.attributes.position.array;
+
+            contourLevels.forEach(level => {
+                const points = [];
+
+                for (let i = 0; i < positions.length; i += 3) {
+                    const height = positions[i + 1];
+                    if (Math.abs(height - level) < 0.5) {
+                        points.push(new THREE.Vector3(
+                            positions[i],
+                            positions[i + 1] + 0.2,
+                            positions[i + 2]
+                        ));
+                    }
+                }
+
+                if (points.length > 0) {
+                    const geometry = new THREE.BufferGeometry().setFromPoints(points);
+                    const material = new THREE.PointsMaterial({
+                        color: 0xffff00,
+                        size: 0.5,
+                        transparent: true,
+                        opacity: 0.6
+                    });
+                    const contour = new THREE.Points(geometry, material);
+                    contourLines.add(contour);
+                }
+            });
+
+            contourLines.visible = false;
+            scene.add(contourLines);
+        }
+
+        // 更新光照
+        function updateLighting() {
+            const hour = timeOfDay % 24;
+
+            const sunAngle = (hour / 24) * Math.PI * 2 - Math.PI / 2;
+            const sunX = Math.cos(sunAngle) * 100;
+            const sunY = Math.sin(sunAngle) * 100;
+
+            sunLight.position.set(sunX, Math.abs(sunY), 50);
+            moonLight.position.set(-sunX, -Math.abs(sunY), 50);
+
+            if (hour >= 6 && hour < 18) {
+                if (hour < 8) {
+                    const sunriseProgress = (hour - 6) / 2;
+                    sunLight.intensity = sunriseProgress;
+                    sunLight.color.setHSL(0.1, 0.8, 0.5 + sunriseProgress * 0.3);
+                    scene.fog.color.setHSL(0.6, 0.5, 0.4 + sunriseProgress * 0.4);
+                    scene.background.copy(scene.fog.color);
+                } else if (hour > 16) {
+                    const sunsetProgress = (18 - hour) / 2;
+                    sunLight.intensity = sunsetProgress;
+                    sunLight.color.setHSL(0.05, 0.9, 0.5 + sunsetProgress * 0.3);
+                    scene.fog.color.setHSL(0.05, 0.6, 0.3 + sunsetProgress * 0.4);
+                    scene.background.copy(scene.fog.color);
+                } else {
+                    sunLight.intensity = 1.2;
+                    sunLight.color.setHex(0xffffff);
+                    scene.fog.color.setHex(0x87ceeb);
+                    scene.background.setHex(0x87ceeb);
+                }
+
+                moonLight.intensity = 0;
+                ambientLight.intensity = 0.4;
+                terrain.material.color.setHSL(0.3, 0.5, 0.35);
+            } else {
+                sunLight.intensity = 0;
+                moonLight.intensity = 0.4;
+                moonLight.color.setHex(0x4169e1);
+
+                ambientLight.intensity = 0.15;
+                scene.fog.color.setHSL(0.6, 0.3, 0.1);
+                scene.background.copy(scene.fog.color);
+                terrain.material.color.setHSL(0.3, 0.4, 0.15);
+            }
+
+            if (hour >= 6 && hour < 18) {
+                water.material.color.setHex(0x1e90ff);
+                water.material.opacity = 0.8;
+            } else {
+                water.material.color.setHex(0x000080);
+                water.material.opacity = 0.6;
+            }
+
+            updateTimeDisplay();
+        }
+
+        // 更新时间显示
+        function updateTimeDisplay() {
+            const hour = Math.floor(timeOfDay % 24);
+            const minute = Math.floor((timeOfDay % 1) * 60);
+            const timeString = `${hour.toString().padStart(2, '0')}:${minute.toString().padStart(2, '0')}`;
+
+            let period = '';
+            if (hour >= 6 && hour < 12) period = '早晨';
+            else if (hour >= 12 && hour < 18) period = '下午';
+            else if (hour >= 18 && hour < 22) period = '傍晚';
+            else period = '夜晚';
+
+            document.getElementById('time-display').textContent = `${period} ${timeString}`;
+        }
+
+        // 更新相机位置
+        function updateCameraPosition() {
+            camera.position.x = cameraTarget.x + Math.cos(cameraRotation.y) * Math.cos(cameraRotation.x) * cameraDistance;
+            camera.position.y = cameraTarget.y + Math.sin(cameraRotation.x) * cameraDistance;
+            camera.position.z = cameraTarget.z + Math.sin(cameraRotation.y) * Math.cos(cameraRotation.x) * cameraDistance;
+            camera.lookAt(cameraTarget);
+        }
+
+        // 设置事件监听
+        function setupEventListeners() {
+            const canvas = renderer.domElement;
+
+            canvas.addEventListener('mousedown', (e) => {
+                if (e.button === 0) {
+                    isDragging = true;
+                } else if (e.button === 2) {
+                    isPanning = true;
+                }
+                previousMousePosition = { x: e.clientX, y: e.clientY };
+            });
+
+            canvas.addEventListener('mousemove', (e) => {
+                if (isDragging) {
+                    const deltaX = e.clientX - previousMousePosition.x;
+                    const deltaY = e.clientY - previousMousePosition.y;
+
+                    cameraRotation.y += deltaX * 0.005;
+                    cameraRotation.x += deltaY * 0.005;
+                    cameraRotation.x = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, cameraRotation.x));
+
+                    updateCameraPosition();
+                } else if (isPanning) {
+                    const deltaX = e.clientX - previousMousePosition.x;
+                    const deltaY = e.clientY - previousMousePosition.y;
+
+                    const right = new THREE.Vector3();
+                    const up = new THREE.Vector3(0, 1, 0);
+                    camera.getWorldDirection(right);
+                    right.cross(up).normalize();
+
+                    cameraTarget.add(right.multiplyScalar(-deltaX * 0.1));
+                    cameraTarget.y -= deltaY * 0.1;
+
+                    updateCameraPosition();
+                }
+                previousMousePosition = { x: e.clientX, y: e.clientY };
+            });
+
+            canvas.addEventListener('mouseup', () => {
+                isDragging = false;
+                isPanning = false;
+            });
+
+            canvas.addEventListener('wheel', (e) => {
+                e.preventDefault();
+                cameraDistance += e.deltaY * 0.05;
+                cameraDistance = Math.max(50, Math.min(300, cameraDistance));
+                updateCameraPosition();
+            });
+
+            canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+
+            document.getElementById('toggleAnimation').addEventListener('click', () => {
+                isAnimating = !isAnimating;
+                document.getElementById('toggleAnimation').textContent = isAnimating ? '暂停动画' : '继续动画';
+            });
+
+            document.getElementById('resetView').addEventListener('click', () => {
+                cameraRotation = { x: -0.5, y: 0 };
+                cameraDistance = 150;
+                cameraTarget.set(0, 0, 0);
+                updateCameraPosition();
+            });
+
+            document.getElementById('toggleContours').addEventListener('change', (e) => {
+                showContours = e.target.checked;
+                contourLines.visible = showContours;
+            });
+
+            document.getElementById('timeSlider').addEventListener('input', (e) => {
+                timeOfDay = parseFloat(e.target.value);
+                document.getElementById('timeValue').textContent = timeOfDay.toFixed(1);
+                updateLighting();
+            });
+
+            document.getElementById('speedSlider').addEventListener('input', (e) => {
+                animationSpeed = parseFloat(e.target.value);
+                document.getElementById('speedValue').textContent = animationSpeed.toFixed(1) + 'x';
+            });
+
+            window.addEventListener('resize', () => {
+                camera.aspect = window.innerWidth / window.innerHeight;
+                camera.updateProjectionMatrix();
+                renderer.setSize(window.innerWidth, window.innerHeight);
+            });
+        }
+
+        // 动画循环
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (isAnimating) {
+                timeOfDay += 0.01 * animationSpeed;
+                if (timeOfDay >= 24) timeOfDay = 0;
+                updateLighting();
+                document.getElementById('timeSlider').value = timeOfDay;
+                document.getElementById('timeValue').textContent = timeOfDay.toFixed(1);
+            }
+
+            // 河流动画
+            const time = Date.now() * 0.001;
+            const positions = water.geometry.attributes.position.array;
+            for (let i = 1; i < positions.length; i += 3) {
+                const z = positions[i + 1];
+                positions[i] = -1.5 + Math.sin(z * 0.2 + time) * 0.3;
+            }
+            water.geometry.attributes.position.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        // 启动
+        try {
+            console.log('开始初始化场景...');
+            init();
+            console.log('场景初始化完成！');
+        } catch (error) {
+            console.error('初始化失败:', error);
+            alert('场景初始化失败: ' + error.message);
+        }
+    </script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "builds": [
+    { "src": "*.html", "use": "@vercel/static" }
+  ],
+  "routes": [
+    { "src": "/cool_visualization.html", "dest": "/cool_visualization.html" },
+    { "src": "/minecraft_game.html", "dest": "/minecraft_game.html" },
+    { "src": "/mountain_scene.html", "dest": "/mountain_scene.html" },
+    { "src": "/mountain_scene_fixed.html", "dest": "/mountain_scene_fixed.html" }
+  ]
+}

@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cool Interactive Visualization</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background: linear-gradient(45deg, #0a0a2e, #16213e, #1a237e);
+            overflow: hidden;
+            font-family: 'Arial', sans-serif;
+        }
+        
+        #canvas {
+            display: block;
+            cursor: crosshair;
+        }
+        
+        .controls {
+            position: absolute;
+            top: 20px;
+            left: 20px;
+            color: white;
+            z-index: 100;
+            background: rgba(0,0,0,0.3);
+            padding: 15px;
+            border-radius: 10px;
+            backdrop-filter: blur(10px);
+        }
+        
+        .control-item {
+            margin: 10px 0;
+        }
+        
+        button {
+            background: linear-gradient(45deg, #667eea, #764ba2);
+            border: none;
+            color: white;
+            padding: 8px 16px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: transform 0.2s;
+        }
+        
+        button:hover {
+            transform: scale(1.1);
+        }
+        
+        input[type="range"] {
+            width: 150px;
+        }
+        
+        .title {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            color: rgba(255,255,255,0.8);
+            font-size: 3em;
+            font-weight: bold;
+            text-align: center;
+            z-index: 50;
+            animation: pulse 3s ease-in-out infinite;
+            pointer-events: none;
+        }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 0.6; transform: translate(-50%, -50%) scale(1); }
+            50% { opacity: 1; transform: translate(-50%, -50%) scale(1.05); }
+        }
+    </style>
+</head>
+<body>
+    <div class="title" id="title">Welcome to Your Visualization!</div>
+    
+    <div class="controls">
+        <div class="control-item">
+            <button onclick="toggleAnimation()">Toggle Animation</button>
+        </div>
+        <div class="control-item">
+            <label>Particle Count: </label>
+            <input type="range" id="particleCount" min="50" max="500" value="200" onchange="updateParticleCount()">
+            <span id="countValue">200</span>
+        </div>
+        <div class="control-item">
+            <button onclick="changeColors()">Change Colors</button>
+        </div>
+        <div class="control-item">
+            <button onclick="resetParticles()">Reset</button>
+        </div>
+    </div>
+    
+    <canvas id="canvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('canvas');
+        const ctx = canvas.getContext('2d');
+        
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        
+        let particles = [];
+        let animationRunning = true;
+        let mouseX = canvas.width / 2;
+        let mouseY = canvas.height / 2;
+        let colorScheme = 0;
+        
+        const colorSchemes = [
+            ['#ff6b6b', '#4ecdc4', '#45b7d1', '#f9ca24'],
+            ['#6c5ce7', '#a29bfe', '#fd79a8', '#fdcb6e'],
+            ['#00b894', '#00cec9', '#0984e3', '#6c5ce7'],
+            ['#e17055', '#fdcb6e', '#fd79a8', '#6c5ce7']
+        ];
+        
+        class Particle {
+            constructor() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.size = Math.random() * 3 + 1;
+                this.color = colorSchemes[colorScheme][Math.floor(Math.random() * colorSchemes[colorScheme].length)];
+                this.life = 1;
+                this.decay = Math.random() * 0.02 + 0.005;
+            }
+            
+            update() {
+                // Move towards mouse with some randomness
+                const dx = mouseX - this.x;
+                const dy = mouseY - this.y;
+                const distance = Math.sqrt(dx * dx + dy * dy);
+                
+                if (distance > 100) {
+                    this.vx += dx * 0.00005;
+                    this.vy += dy * 0.00005;
+                }
+                
+                this.x += this.vx;
+                this.y += this.vy;
+                
+                // Bounce off walls
+                if (this.x < 0 || this.x > canvas.width) this.vx *= -0.8;
+                if (this.y < 0 || this.y > canvas.height) this.vy *= -0.8;
+                
+                // Keep in bounds
+                this.x = Math.max(0, Math.min(canvas.width, this.x));
+                this.y = Math.max(0, Math.min(canvas.height, this.y));
+                
+                // Add some friction
+                this.vx *= 0.99;
+                this.vy *= 0.99;
+                
+                // Life cycle
+                this.life -= this.decay;
+                if (this.life <= 0) {
+                    this.reset();
+                }
+            }
+            
+            reset() {
+                this.x = Math.random() * canvas.width;
+                this.y = Math.random() * canvas.height;
+                this.vx = (Math.random() - 0.5) * 2;
+                this.vy = (Math.random() - 0.5) * 2;
+                this.life = 1;
+                this.color = colorSchemes[colorScheme][Math.floor(Math.random() * colorSchemes[colorScheme].length)];
+            }
+            
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.life;
+                ctx.fillStyle = this.color;
+                ctx.shadowBlur = 20;
+                ctx.shadowColor = this.color;
+                
+                ctx.beginPath();
+                ctx.arc(this.x, this.y, this.size, 0, Math.PI * 2);
+                ctx.fill();
+                
+                // Add a sparkle effect
+                if (Math.random() > 0.98) {
+                    ctx.fillStyle = 'white';
+                    ctx.globalAlpha = 1;
+                    ctx.beginPath();
+                    ctx.arc(this.x, this.y, this.size * 0.3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+                
+                ctx.restore();
+            }
+        }
+        
+        function initParticles(count) {
+            particles = [];
+            for (let i = 0; i < count; i++) {
+                particles.push(new Particle());
+            }
+        }
+        
+        function drawConnections() {
+            for (let i = 0; i < particles.length; i++) {
+                for (let j = i + 1; j < particles.length; j++) {
+                    const dx = particles[i].x - particles[j].x;
+                    const dy = particles[i].y - particles[j].y;
+                    const distance = Math.sqrt(dx * dx + dy * dy);
+                    
+                    if (distance < 100) {
+                        const opacity = (100 - distance) / 100 * 0.3;
+                        ctx.save();
+                        ctx.globalAlpha = opacity;
+                        ctx.strokeStyle = colorSchemes[colorScheme][0];
+                        ctx.lineWidth = 1;
+                        ctx.beginPath();
+                        ctx.moveTo(particles[i].x, particles[i].y);
+                        ctx.lineTo(particles[j].x, particles[j].y);
+                        ctx.stroke();
+                        ctx.restore();
+                    }
+                }
+            }
+        }
+        
+        function animate() {
+            if (!animationRunning) return;
+            
+            ctx.fillStyle = 'rgba(10, 10, 46, 0.05)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            
+            drawConnections();
+            
+            particles.forEach(particle => {
+                particle.update();
+                particle.draw();
+            });
+            
+            requestAnimationFrame(animate);
+        }
+        
+        // Event listeners
+        canvas.addEventListener('mousemove', (e) => {
+            mouseX = e.clientX;
+            mouseY = e.clientY;
+            
+            // Hide title when mouse moves
+            document.getElementById('title').style.opacity = '0.3';
+        });
+        
+        canvas.addEventListener('click', (e) => {
+            // Add burst of particles at click location
+            for (let i = 0; i < 10; i++) {
+                const particle = new Particle();
+                particle.x = e.clientX + (Math.random() - 0.5) * 50;
+                particle.y = e.clientY + (Math.random() - 0.5) * 50;
+                particle.vx = (Math.random() - 0.5) * 10;
+                particle.vy = (Math.random() - 0.5) * 10;
+                particles.push(particle);
+            }
+        });
+        
+        window.addEventListener('resize', () => {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+        });
+        
+        // Control functions
+        function toggleAnimation() {
+            animationRunning = !animationRunning;
+            if (animationRunning) {
+                animate();
+            }
+        }
+        
+        function updateParticleCount() {
+            const count = document.getElementById('particleCount').value;
+            document.getElementById('countValue').textContent = count;
+            initParticles(parseInt(count));
+        }
+        
+        function changeColors() {
+            colorScheme = (colorScheme + 1) % colorSchemes.length;
+            particles.forEach(particle => {
+                particle.color = colorSchemes[colorScheme][Math.floor(Math.random() * colorSchemes[colorScheme].length)];
+            });
+        }
+        
+        function resetParticles() {
+            particles.forEach(particle => particle.reset());
+            document.getElementById('title').style.opacity = '0.8';
+        }
+        
+        // Initialize
+        initParticles(200);
+        animate();
+        
+        // Hide title after 3 seconds
+        setTimeout(() => {
+            document.getElementById('title').style.opacity = '0.3';
+        }, 3000);
+    </script>
+</body>
+</html>
